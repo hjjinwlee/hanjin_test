@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>한진 원클릭 - 고객용(Seller)</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="//t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+    <style>
+        :root { --primary: #0054a6; --bg: #f5f7fa; --text: #333; --border: #e1e4e8; }
+        body { margin:0; font-family:'Pretendard', sans-serif; background:var(--bg); color:var(--text); display:flex; height:100vh; overflow:hidden; }
+        
+        .sidebar { width:240px; background:#fff; border-right:1px solid var(--border); display:flex; flex-direction:column; }
+        .logo { height:80px; display:flex; align-items:center; justify-content:center; border-bottom:1px solid var(--border); }
+        .menu-item { padding:15px 20px; cursor:pointer; color:#666; font-size:14px; display:flex; align-items:center; }
+        .menu-item:hover, .menu-item.active { background:#eef4fb; color:var(--primary); font-weight:bold; border-right:3px solid var(--primary); }
+        .menu-item i { width:25px; text-align:center; margin-right:8px; }
+
+        .content { flex:1; display:flex; flex-direction:column; position:relative; }
+        .header { height:60px; background:#fff; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 30px; }
+        .main-view { flex:1; padding:30px; padding-bottom: 160px; overflow-y:auto; }
+        
+        .card { background:#fff; border-radius:8px; padding:25px; margin-bottom:20px; border:1px solid var(--border); }
+        .form-label { font-size:13px; font-weight:bold; margin-bottom:5px; display:block; color:#555; }
+        .input-box { width:100%; padding:10px; border:1px solid #ddd; border-radius:4px; margin-bottom:10px; box-sizing: border-box; }
+        .input-group { display:flex; gap:10px; margin-bottom:10px; }
+        
+        .btn { padding:10px 20px; border-radius:4px; border:none; cursor:pointer; font-weight:bold; background:var(--primary); color:#fff; }
+        .btn-secondary { background:#6c757d; }
+        .btn-check { background:#17a2b8; width: 130px; }
+
+        .system-log { position:absolute; bottom:0; left:0; right:0; height:150px; background:#222; color:#0f0; padding:10px 20px; overflow-y:auto; font-family:monospace; font-size:12px; }
+        .badge { padding:4px 8px; border-radius:10px; font-size:11px; color:white; }
+        .bg-green { background:#28a745; }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="logo"><img src="logo.png" width="140" onerror="this.src='https://via.placeholder.com/140x40?text=HANJIN'"></div>
+        <div class="menu-item active" onclick="go('dashboard', this)"><i class="fas fa-home"></i> 대시보드</div>
+        <div class="menu-item" onclick="go('customer', this)"><i class="fas fa-user-edit"></i> 고객정보</div>
+        <div class="menu-item" onclick="go('product', this)"><i class="fas fa-box"></i> 상품관리</div>
+        <div class="menu-item" onclick="go('inbound', this)"><i class="fas fa-truck-loading"></i> 입고관리</div>
+        <div class="menu-item" onclick="go('order', this)"><i class="fas fa-paper-plane"></i> 출고관리</div>
+        <div class="menu-item" onclick="go('finance', this)"><i class="fas fa-calculator"></i> 정산관리</div>
+    </div>
+
+    <div class="content">
+        <div class="header">
+            <h3 id="pageTitle">대시보드</h3>
+            <span>김한진 셀러님</span>
+        </div>
+        <div class="main-view" id="app"></div>
+        <div class="system-log" id="logConsole"><div>[SYSTEM] 준비 완료.</div></div>
+    </div>
+
+    <script>
+        let isBizVerified = false;
+
+        function log(msg) {
+            const box = document.getElementById('logConsole');
+            box.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${msg}</div>`;
+            box.scrollTop = box.scrollHeight;
+        }
+
+        // ★ 주소찾기 (타입별 ID 매핑)
+        function openZip(type) {
+            new daum.Postcode({
+                oncomplete: function(data) {
+                    if(type === 'customer') {
+                        document.getElementById('cZip').value = data.zonecode;
+                        document.getElementById('cAddr').value = data.roadAddress;
+                        document.getElementById('cDetail').focus();
+                    } else if(type === 'receiver') {
+                        document.getElementById('rAddr').value = data.roadAddress;
+                    }
+                }
+            }).open();
+        }
+
+        async function go(page, el) {
+            if(el) { document.querySelectorAll('.menu-item').forEach(m=>m.classList.remove('active')); el.classList.add('active'); }
+            const app = document.getElementById('app');
+            document.getElementById('pageTitle').innerText = el ? el.innerText : '대시보드';
+
+            if (page === 'dashboard') {
+                const stats = await fetch('/api/stats').then(r=>r.json());
+                app.innerHTML = `
+                    <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:15px;">
+                        <div class="card"><h4>등록 상품</h4><h2>${stats.prod} SKU</h2></div>
+                        <div class="card"><h4>입고 대기</h4><h2>${stats.inbound} 건</h2></div>
+                        <div class="card"><h4>출고 완료</h4><h2>${stats.order} 건</h2></div>
+                        <div class="card"><h4>최근 정산</h4><h2>150,000 원</h2></div>
+                    </div>`;
+            }
+            
+            // ★ [NEW] 고객정보 (상세주소 + 사업자 검증) ★
+            else if (page === 'customer') {
+                const info = await fetch('/api/customer').then(r=>r.json());
+                isBizVerified = !!info.bizNo; 
+
+                app.innerHTML = `
+                    <div class="card">
+                        <h3>🏢 사업자 정보 및 출고지 설정</h3>
+                        <p style="font-size:13px; color:#666; margin-bottom:20px;">반품 및 출고를 위한 기본 정보를 등록하세요.</p>
+                        
+                        <div class="form-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+                            <div>
+                                <span class="form-label">사업자명 (상호)</span>
+                                <input class="input-box" id="cName" value="${info.bizName}" placeholder="예: (주)한진커머스">
+                            </div>
+                            <div>
+                                <span class="form-label">담당자 연락처</span>
+                                <input class="input-box" id="cPhone" value="${info.phone}" placeholder="010-0000-0000">
+                            </div>
+                        </div>
+
+                        <span class="form-label">사업자등록번호 (10자리)</span>
+                        <div class="input-group">
+                            <input class="input-box" id="cBizNo" value="${info.bizNo}" placeholder="- 없이 숫자만 입력" maxlength="10">
+                            <button class="btn btn-check" onclick="verifyBizNo()">유효성 검증</button>
+                        </div>
+                        
+                        <span class="form-label">계약번호 (7자리)</span>
+                        <input class="input-box" id="cContract" value="${info.contractId}" placeholder="계약서 상단의 7자리 숫자" maxlength="7" type="number">
+
+                        <hr style="border:0; border-top:1px solid #eee; margin:20px 0;">
+                        
+                        <h4>📍 출고지/반품지 주소</h4>
+                        <div class="input-group">
+                            <input class="input-box" id="cZip" value="${info.zipCode || ''}" placeholder="우편번호" style="width:120px;" readonly>
+                            <button class="btn btn-secondary" onclick="openZip('customer')">우편번호 검색</button>
+                        </div>
+                        <input class="input-box" id="cAddr" value="${info.address || ''}" placeholder="기본 주소" readonly>
+                        <input class="input-box" id="cDetail" value="${info.addressDetail || ''}" placeholder="상세 주소 (동, 호수, 층 등 입력)">
+
+                        <button class="btn" style="width:100%; margin-top:10px;" onclick="saveCustomer()">정보 저장하기</button>
+                    </div>
+                `;
+            }
+
+            else if (page === 'order') {
+                app.innerHTML = `
+                    <div class="card">
+                        <h3>🚀 택배 출고 신청</h3>
+                        <span class="form-label">받는분</span>
+                        <div class="input-group">
+                            <input class="input-box" id="rName" placeholder="성명">
+                            <input class="input-box" id="rAddr" placeholder="주소 검색" readonly onclick="openZip('receiver')">
+                            <button class="btn btn-secondary" onclick="openZip('receiver')">검색</button>
+                        </div>
+                        <span class="form-label">상품정보</span>
+                        <div class="input-group"><input class="input-box" id="oProd" placeholder="상품명"><input class="input-box" id="oQty" placeholder="수량" type="number"></div>
+                        <button class="btn" style="width:100%" onclick="regOrder()">출고신청</button>
+                    </div>`;
+            }
+            // 나머지 메뉴는 동일
+            else if (page === 'product') { app.innerHTML = '<div class="card"><h3>상품관리</h3><p>상품 등록 화면입니다.</p></div>'; }
+            else if (page === 'inbound') { app.innerHTML = '<div class="card"><h3>입고관리</h3><p>입고 신청 화면입니다.</p></div>'; }
+            else if (page === 'finance') { app.innerHTML = '<div class="card"><h3>정산관리</h3><p>정산 내역 화면입니다.</p></div>'; }
+        }
+
+        // --- API 호출 ---
+        async function verifyBizNo() {
+            const bizNo = document.getElementById('cBizNo').value;
+            if(!bizNo) return alert("번호를 입력하세요");
+            
+            const res = await fetch('/api/validate-biz', {
+                method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({bizNo})
+            });
+            const data = await res.json();
+            
+            if(data.valid) {
+                alert("✅ " + data.msg);
+                isBizVerified = true;
+                document.getElementById('cBizNo').style.border = "2px solid #28a745";
+            } else {
+                alert("❌ " + data.msg);
+                isBizVerified = false;
+                document.getElementById('cBizNo').style.border = "2px solid #dc3545";
+            }
+        }
+
+        async function saveCustomer() {
+            const payload = {
+                bizName: document.getElementById('cName').value,
+                phone: document.getElementById('cPhone').value,
+                bizNo: document.getElementById('cBizNo').value,
+                contractId: document.getElementById('cContract').value,
+                // 주소 3종 세트
+                zipCode: document.getElementById('cZip').value,
+                address: document.getElementById('cAddr').value,
+                addressDetail: document.getElementById('cDetail').value
+            };
+
+            if(!payload.bizName || !payload.zipCode) return alert("필수 정보를 입력하세요.");
+            if(!isBizVerified) return alert("사업자번호 검증이 필요합니다.");
+            if(payload.contractId.length !== 7) return alert("계약번호는 7자리여야 합니다.");
+
+            await fetch('/api/customer', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+            alert("저장되었습니다.");
+            log("고객정보 DB 갱신 완료");
+        }
+
+        async function regOrder(){ alert('출고접수 완료'); go('order'); }
+        
+        go('dashboard');
+    </script>
+</body>
+</html>
